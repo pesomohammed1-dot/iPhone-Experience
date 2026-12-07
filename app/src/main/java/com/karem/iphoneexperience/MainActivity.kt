@@ -1,15 +1,22 @@
 package com.karem.iphoneexperience
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.media.AudioManager
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -17,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -25,24 +33,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Intent
-import android.provider.Settings
-import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Ink = Color(0xFF101522)
-private val Glass = Color(0x66FFFFFF)
-private val Blue = Color(0xFF69B7FF)
+private val White = Color.White
+private val Dark = Color(0xFF101522)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,206 +60,231 @@ class MainActivity : ComponentActivity() {
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        setContent { ExperienceApp() }
+        setContent { MaterialTheme { IPhoneLauncher() } }
     }
 }
 
-data class AppTile(val name: String, val icon: ImageVector, val tint: Color, val pkg: String? = null)
+private data class InstalledApp(val label: String, val packageName: String, val icon: Bitmap)
 
+private suspend fun loadInstalledApps(context: Context): List<InstalledApp> = withContext(Dispatchers.IO) {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    @Suppress("DEPRECATION")
+    val matches: List<ResolveInfo> = pm.queryIntentActivities(intent, 0)
+    matches.mapNotNull { info ->
+        try {
+            val drawable = info.loadIcon(pm)
+            val w = (if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96).coerceAtMost(192)
+            val h = (if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96).coerceAtMost(192)
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            InstalledApp(info.loadLabel(pm).toString(), info.activityInfo.packageName, bitmap)
+        } catch (_: Exception) { null }
+    }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.getDefault()) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ExperienceApp() {
+private fun IPhoneLauncher() {
     val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    var drawerOpen by remember { mutableStateOf(false) }
     var controlOpen by remember { mutableStateOf(false) }
-    var searchOpen by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(0) }
+    var clock by remember { mutableStateOf(currentTime()) }
 
-    val apps = listOf(
-        AppTile("الهاتف", Icons.Default.Call, Color(0xFF38C878), "com.google.android.dialer"),
-        AppTile("الرسائل", Icons.Default.ChatBubble, Color(0xFF42C879)),
-        AppTile("الكاميرا", Icons.Default.PhotoCamera, Color(0xFF555B66)),
-        AppTile("الصور", Icons.Default.Photo, Color(0xFFFF7A8A)),
-        AppTile("الإعدادات", Icons.Default.Settings, Color(0xFF8D98A8)),
-        AppTile("فيسبوك", Icons.Default.Facebook, Color(0xFF1877F2), "com.facebook.katana"),
-        AppTile("يوتيوب", Icons.Default.PlayArrow, Color(0xFFFF3030), "com.google.android.youtube"),
-        AppTile("واتساب", Icons.Default.Chat, Color(0xFF25D366), "com.whatsapp"),
-        AppTile("إنستجرام", Icons.Default.PhotoCamera, Color(0xFFE85D9E), "com.instagram.android"),
-        AppTile("المتصفح", Icons.Default.Language, Color(0xFF348CFA)),
-        AppTile("التقويم", Icons.Default.CalendarMonth, Color(0xFFE95A63)),
-        AppTile("الساعة", Icons.Default.AccessTime, Color(0xFF4D5564)),
-        AppTile("الملفات", Icons.Default.Folder, Color(0xFFFFC04D)),
-        AppTile("المتجر", Icons.Default.ShoppingBag, Color(0xFF4A9EF5), "com.android.vending"),
-        AppTile("الخرائط", Icons.Default.Map, Color(0xFF42A66C), "com.google.android.apps.maps"),
-        AppTile("جهات الاتصال", Icons.Default.Contacts, Color(0xFF4285F4))
-    )
-    val visibleApps = if (search.isBlank()) apps else apps.filter { it.name.contains(search.trim(), ignoreCase = true) }
-
-    BackHandler(enabled = controlOpen || searchOpen) {
-        controlOpen = false
-        searchOpen = false
+    LaunchedEffect(Unit) {
+        apps = loadInstalledApps(context)
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            clock = currentTime()
+        }
     }
+    BackHandler(drawerOpen || controlOpen) {
+        if (controlOpen) controlOpen = false else drawerOpen = false
+    }
+    val pages = (apps.size + 15) / 16
+    val filtered = apps.filter { it.label.contains(search.trim(), true) }
 
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFF09152D), Color(0xFF245A9A), Color(0xFF6E9DD2), Color(0xFF101B3A))))
-            .pointerInput(Unit) {
+            .background(Brush.linearGradient(listOf(Color(0xFF07152B), Color(0xFF245D91), Color(0xFF83B4D8), Color(0xFF142344))))
+            .pointerInput(drawerOpen, controlOpen, page, pages) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, amount -> total += amount },
+                    onDragEnd = {
+                        if (!drawerOpen && !controlOpen) {
+                            if (total < -45f && page < pages - 1) page++
+                            if (total > 45f && page > 0) page--
+                        }
+                        total = 0f
+                    }
+                )
+            }
+            .pointerInput(drawerOpen, controlOpen) {
                 var total = 0f
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, amount -> total += amount },
-                    onDragEnd = { if (total > 35f) controlOpen = true; total = 0f }
+                    onDragEnd = {
+                        if (total < -55f) drawerOpen = true
+                        if (total > 55f) controlOpen = true
+                        total = 0f
+                    }
                 )
             }
     ) {
-        // Soft atmospheric wallpaper shapes
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 90.dp, y = 130.dp).size(260.dp).blur(55.dp).background(Color(0x668ED7FF), CircleShape))
-        Box(Modifier.align(Alignment.BottomStart).offset(x = (-65).dp, y = (-90).dp).size(280.dp).blur(60.dp).background(Color(0x665D70FF), CircleShape))
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 95.dp, y = 125.dp).size(260.dp).blur(55.dp).background(Color(0x668ED7FF), CircleShape))
+        Box(Modifier.align(Alignment.BottomStart).offset(x = (-70).dp, y = (-80).dp).size(290.dp).blur(65.dp).background(Color(0x665D70FF), CircleShape))
 
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(SimpleDateFormat("h:mm", Locale.getDefault()).format(Date()), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(clock, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SignalCellularAlt, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.SignalCellularAlt, null, tint = White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Icon(Icons.Default.Wifi, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Wifi, null, tint = White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Icon(Icons.Default.BatteryFull, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.BatteryFull, null, tint = White, modifier = Modifier.size(19.dp))
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Text(SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date()), color = Color.White.copy(.82f), fontSize = 17.sp)
-            Text(SimpleDateFormat("h:mm", Locale.getDefault()).format(Date()), color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Light)
-            Spacer(Modifier.height(24.dp))
-
+            Text(SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date()), color = White.copy(.85f), fontSize = 17.sp)
+            Text(clock, color = White, fontSize = 58.sp, fontWeight = FontWeight.Light)
+            Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("مكتبة التطبيقات", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { searchOpen = true }) { Icon(Icons.Default.Search, null, tint = Color.White) }
+                Text("التطبيقات", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { drawerOpen = true }) { Icon(Icons.Default.Search, null, tint = White) }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(13.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 18.dp)
-            ) {
-                items(visibleApps) { app ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
-                        openApp(context, app)
-                    }) {
-                        Box(Modifier.size(58.dp).clip(RoundedCornerShape(17.dp)).background(Brush.linearGradient(listOf(app.tint, app.tint.copy(.72f)))), contentAlignment = Alignment.Center) {
-                            Icon(app.icon, null, tint = Color.White, modifier = Modifier.size(29.dp))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(app.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
-                    }
+            AnimatedContent(targetState = page, label = "home-page") { selectedPage ->
+                val itemsOnPage = apps.drop(selectedPage * 16).take(16)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
+                ) {
+                    items(itemsOnPage, key = { it.packageName }) { app -> AppIcon(app) { launchApp(context, app.packageName) } }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                repeat(pages.coerceAtLeast(1)) { index ->
+                    Box(Modifier.padding(horizontal = 3.dp).size(if (index == page) 7.dp else 5.dp).clip(CircleShape).background(if (index == page) White else White.copy(.4f)))
+                }
+            }
+            Spacer(Modifier.height(13.dp))
+            val dockApps = listOf("com.google.android.dialer", "com.android.chrome", "com.google.android.apps.messaging", "com.android.camera")
+                .mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }.ifEmpty { apps.take(4) }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.horizontalGradient(listOf(Color(0x66FFFFFF), Color(0x33FFFFFF))))
-                    .padding(vertical = 12.dp, horizontal = 15.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0x66FFFFFF), Color(0x33FFFFFF))))
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(Icons.Default.Call, Icons.Default.Language, Icons.Default.Chat, Icons.Default.MusicNote).forEachIndexed { index, icon ->
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(.18f)).clickable {
-                        if (index == 0) context.startActivity(Intent(Intent.ACTION_DIAL))
-                        else if (index == 1) context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")))
-                        else Toast.makeText(context, "افتح التطبيق من هاتفك", Toast.LENGTH_SHORT).show()
-                    }, contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(25.dp)) }
-                }
+                dockApps.take(4).forEach { app -> AppIcon(app, compact = true) { launchApp(context, app.packageName) } }
             }
-            Spacer(Modifier.height(10.dp))
-            Text("اسحب لأسفل لفتح مركز التحكم", color = Color.White.copy(.65f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 5.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("اسحب لأعلى لعرض كل التطبيقات • اسحب لأسفل لمركز الاختصارات", color = White.copy(.7f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
-
-        AnimatedVisibility(visible = controlOpen) {
-            ControlCenter(onClose = { controlOpen = false })
+        if (drawerOpen) {
+            AppDrawer(apps = filtered, search = search, onSearch = { search = it }, onLaunch = {
+                launchApp(context, it.packageName); drawerOpen = false
+            }, onClose = { drawerOpen = false })
         }
-
-        if (searchOpen) {
-            AlertDialog(
-                onDismissRequest = { searchOpen = false },
-                title = { Text("بحث") },
-                text = { OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("ابحث عن تطبيق") }, singleLine = true) },
-                confirmButton = { TextButton(onClick = { searchOpen = false }) { Text("تم") } }
-            )
-        }
-    }
-}
-
-private fun openApp(context: android.content.Context, app: AppTile) {
-    try {
-        val intent = when (app.name) {
-            "الإعدادات" -> Intent(Settings.ACTION_SETTINGS)
-            "الهاتف" -> Intent(Intent.ACTION_DIAL)
-            "الرسائل" -> Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:"))
-            "الكاميرا" -> Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-            "الصور" -> Intent(Intent.ACTION_VIEW).setType("image/*")
-            "المتصفح" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
-            "التقويم" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
-            "الساعة" -> Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
-            "الملفات" -> Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
-            "جهات الاتصال" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("content://contacts/people"))
-            else -> null
-        }
-        val launchIntent = app.pkg?.let { context.packageManager.getLaunchIntentForPackage(it) } ?: intent
-        if (launchIntent == null) {
-            Toast.makeText(context, "التطبيق غير مثبت على الهاتف", Toast.LENGTH_SHORT).show()
-            return
-        }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "تعذر فتح التطبيق على هذا الهاتف", Toast.LENGTH_SHORT).show()
+        if (controlOpen) RealControlPanel(onClose = { controlOpen = false })
     }
 }
 
 @Composable
-fun ControlCenter(onClose: () -> Unit) {
-    var wifi by remember { mutableStateOf(true) }
-    var bluetooth by remember { mutableStateOf(true) }
-    var airplane by remember { mutableStateOf(false) }
-    var dark by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color(0xCC071326)).clickable { onClose() }, contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 42.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .background(Brush.linearGradient(listOf(Color(0xDDE9F4FF), Color(0xBBD0E1F4))))
-                .clickable(enabled = false) {}.padding(18.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("مركز التحكم", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, null, tint = Ink) }
+private fun AppIcon(app: InstalledApp, compact: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick).padding(vertical = 2.dp)) {
+        Image(bitmap = app.icon.asImageBitmap(), contentDescription = app.label,
+            modifier = Modifier.size(if (compact) 51.dp else 58.dp).clip(RoundedCornerShape(if (compact) 14.dp else 17.dp)))
+        if (!compact) {
+            Spacer(Modifier.height(6.dp))
+            Text(app.label, color = White, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun AppDrawer(apps: List<InstalledApp>, search: String, onSearch: (String) -> Unit, onLaunch: (InstalledApp) -> Unit, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0xEE101827))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("مكتبة التطبيقات", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, null, tint = White) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToggleTile("Wi-Fi", Icons.Default.Wifi, wifi) { wifi = !wifi }
-                ToggleTile("Bluetooth", Icons.Default.Bluetooth, bluetooth) { bluetooth = !bluetooth }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToggleTile("وضع الطيران", Icons.Default.Flight, airplane) { airplane = !airplane }
-                ToggleTile("الوضع الداكن", Icons.Default.DarkMode, dark) { dark = !dark }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(.13f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, tint = White.copy(.8f))
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(value = search, onValueChange = onSearch, textStyle = TextStyle(color = White, fontSize = 16.sp),
+                    singleLine = true, modifier = Modifier.weight(1f),
+                    decorationBox = { inner -> if (search.isEmpty()) Text("ابحث عن تطبيق", color = White.copy(.55f)); inner() })
+                if (search.isNotEmpty()) Icon(Icons.Default.Close, null, tint = White, modifier = Modifier.clickable { onSearch("") })
             }
             Spacer(Modifier.height(14.dp))
-            Text("السطوع", color = Ink, fontWeight = FontWeight.SemiBold)
-            var brightness by remember { mutableFloatStateOf(.7f) }
-            Slider(value = brightness, onValueChange = { brightness = it })
-            Text("الصوت", color = Ink, fontWeight = FontWeight.SemiBold)
-            var volume by remember { mutableFloatStateOf(.55f) }
-            Slider(value = volume, onValueChange = { volume = it })
-            Text("ملاحظة: هذه أزرار واجهة تجريبية ولا تغيّر إعدادات النظام الفعلية بعد.", color = Ink.copy(.7f), fontSize = 11.sp)
+            Text("${apps.size} تطبيق", color = White.copy(.65f), fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            LazyVerticalGrid(columns = GridCells.Fixed(4), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                items(apps, key = { it.packageName }) { app -> AppIcon(app) { onLaunch(app) } }
+            }
         }
     }
 }
 
 @Composable
-fun ToggleTile(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.width(145.dp).height(92.dp).clip(RoundedCornerShape(22.dp))
-            .background(if (enabled) Color(0xFF287BEA) else Color(0x55717D8D))
-            .clickable { onClick() }.padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(25.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+private fun RealControlPanel(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+    val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat().coerceAtLeast(1f)
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { onClose() }, contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxWidth().padding(16.dp).statusBarsPadding().clip(RoundedCornerShape(30.dp))
+            .background(Brush.linearGradient(listOf(Color(0xF2EAF3FC), Color(0xF2C9D9EA))))
+            .clickable(enabled = false) {}.padding(20.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("مركز التحكم", color = Dark, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, null, tint = Dark) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SystemTile("Wi-Fi", Icons.Default.Wifi, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                SystemTile("Bluetooth", Icons.Default.Bluetooth, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SystemTile("الشبكة والإنترنت", Icons.Default.SignalCellularAlt, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                SystemTile("الإعدادات", Icons.Default.Settings, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("مستوى صوت الوسائط", color = Dark, fontWeight = FontWeight.SemiBold)
+            Slider(value = volume, onValueChange = {
+                volume = it
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt(), 0)
+            }, valueRange = 0f..maxVolume)
+            Text("تغييرات Wi-Fi وBluetooth تتم من لوحة إعدادات أندرويد الرسمية.", color = Dark.copy(.7f), fontSize = 12.sp)
+        }
     }
 }
+
+@Composable
+private fun SystemTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.height(92.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF287BEA)).clickable(onClick = onClick).padding(13.dp),
+        verticalArrangement = Arrangement.SpaceBetween) {
+        Icon(icon, null, tint = White, modifier = Modifier.size(25.dp))
+        Text(title, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun launchApp(context: Context, packageName: String) {
+    try {
+        context.packageManager.getLaunchIntentForPackage(packageName)?.let { context.startActivity(it) }
+    } catch (_: Exception) { }
+}
+
+private fun currentTime(): String = SimpleDateFormat("h:mm", Locale.getDefault()).format(Date())
