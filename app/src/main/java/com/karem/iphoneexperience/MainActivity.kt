@@ -92,7 +92,8 @@ private fun IPhoneLauncher() {
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var drawerOpen by remember { mutableStateOf(false) }
     var controlOpen by remember { mutableStateOf(false) }
-    var lockScreen by remember { mutableStateOf(true) }
+    var lockScreen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(0) }
     var clock by remember { mutableStateOf(currentTime()) }
@@ -104,8 +105,8 @@ private fun IPhoneLauncher() {
             clock = currentTime()
         }
     }
-    BackHandler(drawerOpen || controlOpen) {
-        if (controlOpen) controlOpen = false else drawerOpen = false
+    BackHandler(drawerOpen || controlOpen || settingsOpen) {
+        when { controlOpen -> controlOpen = false; drawerOpen -> drawerOpen = false; settingsOpen -> settingsOpen = false }
     }
     val pages = (apps.size + 15) / 16
     val filtered = apps.filter { it.label.contains(search.trim(), true) }
@@ -158,7 +159,10 @@ private fun IPhoneLauncher() {
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("التطبيقات", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { drawerOpen = true }) { Icon(Icons.Default.Search, null, tint = White) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, null, tint = White) }
+                    IconButton(onClick = { drawerOpen = true }) { Icon(Icons.Default.Search, null, tint = White) }
+                }
             }
             AnimatedContent(targetState = page, label = "home-page") { selectedPage ->
                 val itemsOnPage = apps.drop(selectedPage * 16).take(16)
@@ -197,8 +201,73 @@ private fun IPhoneLauncher() {
                 launchApp(context, it.packageName); drawerOpen = false
             }, onClose = { drawerOpen = false })
         }
-        if (controlOpen && !lockScreen) RealControlPanel(onClose = { controlOpen = false })
+        if (controlOpen) RealControlPanel(onClose = { controlOpen = false })
+        if (settingsOpen) IPhoneSettingsHub(onClose = { settingsOpen = false })
         if (lockScreen) IPhoneLockScreen(clock = clock, onUnlock = { lockScreen = false })
+    }
+}
+
+
+@Composable
+private fun IPhoneSettingsHub(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val sections = listOf(
+        Triple("Wi-Fi", Icons.Default.Wifi, Settings.ACTION_WIFI_SETTINGS),
+        Triple("Bluetooth", Icons.Default.Bluetooth, Settings.ACTION_BLUETOOTH_SETTINGS),
+        Triple("الشبكة والإنترنت", Icons.Default.SignalCellularAlt, Settings.ACTION_WIRELESS_SETTINGS),
+        Triple("الشاشة والسطوع", Icons.Default.Brightness6, Settings.ACTION_DISPLAY_SETTINGS),
+        Triple("الصوت والاهتزاز", Icons.Default.VolumeUp, Settings.ACTION_SOUND_SETTINGS),
+        Triple("البطارية", Icons.Default.BatteryFull, Intent.ACTION_POWER_USAGE_SUMMARY),
+        Triple("التطبيقات", Icons.Default.Apps, Settings.ACTION_APPLICATION_SETTINGS),
+        Triple("الإشعارات", Icons.Default.Notifications, "android.settings.APP_NOTIFICATION_SETTINGS"),
+        Triple("إعدادات الهاتف الأصلية", Icons.Default.Settings, Settings.ACTION_SETTINGS)
+    )
+    var query by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).statusBarsPadding()
+            .navigationBarsPadding().padding(horizontal = 18.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("إغلاق", color = Color(0xFF287BEA), modifier = Modifier.clickable { onClose() }.padding(8.dp))
+            Text("الإعدادات", color = Color.Black, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(48.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5E5EA)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Search, null, tint = Color.Gray)
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(value = query, onValueChange = { query = it },
+                modifier = Modifier.weight(1f), singleLine = true,
+                textStyle = TextStyle(color = Color.Black, fontSize = 16.sp),
+                decorationBox = { inner -> if (query.isEmpty()) Text("بحث", color = Color.Gray); inner() })
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("الاتصال والنظام", color = Color.Gray, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)) {
+            sections.filter { it.first.contains(query, true) || query.isBlank() }.forEachIndexed { index, item ->
+                Row(Modifier.fillMaxWidth().clickable {
+                    try { context.startActivity(Intent(item.third)) } catch (_: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }.padding(horizontal = 14.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF3155E7)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(item.second, null, tint = White, modifier = Modifier.size(21.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Text(item.first, color = Color(0xFF171717), fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Default.ChevronRight, null, tint = Color.LightGray)
+                }
+                if (index != sections.lastIndex) Divider(color = Color(0xFFE8E8ED), modifier = Modifier.padding(start = 60.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("تفتح هذه الاختصارات صفحات إعدادات أندرويد الأصلية حتى تظل الوظائف حقيقية ومتوافقة مع هاتفك.",
+            color = Color.Gray, fontSize = 12.sp)
     }
 }
 
