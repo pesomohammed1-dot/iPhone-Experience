@@ -240,7 +240,7 @@ private fun IPhoneLockScreen(clock: String, onUnlock: () -> Unit) {
             Text(clock, color = White, fontSize = 82.sp, fontWeight = FontWeight.ExtraLight)
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().padding(horizontal = 42.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                LockShortcut(Icons.Default.Flashlight, "الكشاف")
+                LockShortcut(Icons.Default.FlashOn, "الكشاف")
                 LockShortcut(Icons.Default.CameraAlt, "الكاميرا")
             }
             Spacer(Modifier.height(34.dp))
