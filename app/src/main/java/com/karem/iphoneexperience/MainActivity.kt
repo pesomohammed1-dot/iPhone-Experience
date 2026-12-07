@@ -92,6 +92,7 @@ private fun IPhoneLauncher() {
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var drawerOpen by remember { mutableStateOf(false) }
     var controlOpen by remember { mutableStateOf(false) }
+    var notificationsOpen by remember { mutableStateOf(false) }
     var lockScreen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
@@ -105,8 +106,8 @@ private fun IPhoneLauncher() {
             clock = currentTime()
         }
     }
-    BackHandler(drawerOpen || controlOpen || settingsOpen) {
-        when { controlOpen -> controlOpen = false; drawerOpen -> drawerOpen = false; settingsOpen -> settingsOpen = false }
+    BackHandler(drawerOpen || controlOpen || settingsOpen || notificationsOpen) {
+        when { notificationsOpen -> notificationsOpen = false; controlOpen -> controlOpen = false; drawerOpen -> drawerOpen = false; settingsOpen -> settingsOpen = false }
     }
     val pages = (apps.size + 15) / 16
     val filtered = apps.filter { it.label.contains(search.trim(), true) }
@@ -160,6 +161,8 @@ private fun IPhoneLauncher() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("التطبيقات", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { notificationsOpen = true }) { Icon(Icons.Default.Notifications, null, tint = White) }
+                    IconButton(onClick = { controlOpen = true }) { Icon(Icons.Default.Tune, null, tint = White) }
                     IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, null, tint = White) }
                     IconButton(onClick = { drawerOpen = true }) { Icon(Icons.Default.Search, null, tint = White) }
                 }
@@ -202,11 +205,81 @@ private fun IPhoneLauncher() {
             }, onClose = { drawerOpen = false })
         }
         if (controlOpen) RealControlPanel(onClose = { controlOpen = false })
+        if (notificationsOpen) IPhoneNotificationPanel(onClose = { notificationsOpen = false })
         if (settingsOpen) IPhoneSettingsHub(onClose = { settingsOpen = false })
         if (lockScreen) IPhoneLockScreen(clock = clock, onUnlock = { lockScreen = false })
     }
 }
 
+
+
+private data class IOSNotice(val key: String, val app: String, val title: String, val body: String, val time: Long)
+
+class IOSNotificationListener : android.service.notification.NotificationListenerService() {
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) {
+        val n = sbn.notification
+        val title = n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = n.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (title.isBlank() && body.isBlank()) return
+        val app = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() } catch (_: Exception) { sbn.packageName }
+        val item = IOSNotice(sbn.key, app, title, body, sbn.postTime)
+        android.os.Handler(mainLooper).post {
+            IOSNoticeStore.items.removeAll { it.key == item.key }
+            IOSNoticeStore.items.add(0, item)
+            while (IOSNoticeStore.items.size > 40) IOSNoticeStore.items.removeAt(IOSNoticeStore.items.lastIndex)
+        }
+    }
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification) {
+        android.os.Handler(mainLooper).post { IOSNoticeStore.items.removeAll { it.key == sbn.key } }
+    }
+}
+private object IOSNoticeStore {
+    val items = androidx.compose.runtime.mutableStateListOf<IOSNotice>()
+}
+
+@Composable
+private fun IPhoneNotificationPanel(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val notices = IOSNoticeStore.items
+    val enabled = remember {
+        android.provider.Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            ?.contains(context.packageName) == true
+    }
+    Column(Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).statusBarsPadding()
+        .navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("مسح", color = Color(0xFF287BEA), modifier = Modifier.clickable { notices.clear() }.padding(8.dp))
+            Text("الإشعارات", color = Color.Black, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text("تم", color = Color(0xFF287BEA), modifier = Modifier.clickable { onClose() }.padding(8.dp))
+        }
+        if (!enabled) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(18.dp)) {
+                Text("فعّل الوصول للإشعارات", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("اسمح للتطبيق بقراءة الإشعارات لعرضها هنا بتصميم iOS. لن يتم تفعيل ذلك إلا بموافقتك من إعدادات أندرويد.", color = Color.Gray, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { context.startActivity(Intent("android.settings.NOTIFICATION_LISTENER_SETTINGS")) }) { Text("فتح إعدادات الوصول") }
+            }
+        } else if (notices.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text("لا توجد إشعارات جديدة", color = Color.Gray, fontSize = 16.sp)
+            }
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                items(notices, key = { it.key }) { notice ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(16.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(notice.app, color = Color.Gray, fontSize = 12.sp)
+                            Text(java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(notice.time)), color = Color.Gray, fontSize = 11.sp)
+                        }
+                        if (notice.title.isNotBlank()) Text(notice.title, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (notice.body.isNotBlank()) Text(notice.body, color = Color.DarkGray, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun IPhoneSettingsHub(onClose: () -> Unit) {
@@ -219,7 +292,7 @@ private fun IPhoneSettingsHub(onClose: () -> Unit) {
         Triple("الصوت والاهتزاز", Icons.Default.VolumeUp, Settings.ACTION_SOUND_SETTINGS),
         Triple("البطارية", Icons.Default.BatteryFull, Intent.ACTION_POWER_USAGE_SUMMARY),
         Triple("التطبيقات", Icons.Default.Apps, Settings.ACTION_APPLICATION_SETTINGS),
-        Triple("الإشعارات", Icons.Default.Notifications, "android.settings.APP_NOTIFICATION_SETTINGS"),
+        Triple("الإشعارات", Icons.Default.Notifications, "android.settings.NOTIFICATION_LISTENER_SETTINGS"),
         Triple("إعدادات الهاتف الأصلية", Icons.Default.Settings, Settings.ACTION_SETTINGS)
     )
     var query by remember { mutableStateOf("") }
