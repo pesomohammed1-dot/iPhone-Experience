@@ -92,6 +92,7 @@ private fun IPhoneLauncher() {
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var drawerOpen by remember { mutableStateOf(false) }
     var controlOpen by remember { mutableStateOf(false) }
+    var lockScreen by remember { mutableStateOf(true) }
     var search by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(0) }
     var clock by remember { mutableStateOf(currentTime()) }
@@ -196,7 +197,77 @@ private fun IPhoneLauncher() {
                 launchApp(context, it.packageName); drawerOpen = false
             }, onClose = { drawerOpen = false })
         }
-        if (controlOpen) RealControlPanel(onClose = { controlOpen = false })
+        if (controlOpen && !lockScreen) RealControlPanel(onClose = { controlOpen = false })
+        if (lockScreen) IPhoneLockScreen(clock = clock, onUnlock = { lockScreen = false })
+    }
+}
+
+@Composable
+private fun IPhoneLockScreen(clock: String, onUnlock: () -> Unit) {
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+    val date = remember {
+        SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(Date())
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF07152B), Color(0xFF245D91), Color(0xFF83B4D8), Color(0xFF142344))
+                )
+            )
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { _, amount -> dragDistance += amount },
+                    onDragEnd = {
+                        if (dragDistance < -65f) onUnlock()
+                        dragDistance = 0f
+                    }
+                )
+            }
+    ) {
+        Box(
+            Modifier.align(Alignment.TopEnd).offset(x = 95.dp, y = 125.dp)
+                .size(260.dp).blur(55.dp)
+                .background(Color(0x668ED7FF), CircleShape)
+        )
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .padding(top = 72.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(date, color = White.copy(.92f), fontSize = 20.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(clock, color = White, fontSize = 82.sp, fontWeight = FontWeight.ExtraLight)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 42.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                LockShortcut(Icons.Default.Flashlight, "الكشاف")
+                LockShortcut(Icons.Default.CameraAlt, "الكاميرا")
+            }
+            Spacer(Modifier.height(34.dp))
+            Text("اسحب لأعلى لفتح القفل", color = White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.width(132.dp).height(5.dp).clip(CircleShape)
+                    .background(White.copy(.85f))
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("شاشة قفل تجريبية داخل التطبيق", color = White.copy(.55f), fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun LockShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(Color.White.copy(.20f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = White, modifier = Modifier.size(23.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = White.copy(.8f), fontSize = 10.sp)
     }
 }
 
