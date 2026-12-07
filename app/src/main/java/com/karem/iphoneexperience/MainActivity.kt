@@ -189,7 +189,7 @@ private fun openApp(context: android.content.Context, app: AppTile) {
             "الصور" -> Intent(Intent.ACTION_VIEW).setType("image/*")
             "المتصفح" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
             "التقويم" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
-            "الساعة" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CLOCK)
+            "الساعة" -> Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
             "الملفات" -> Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
             "جهات الاتصال" -> Intent(Intent.ACTION_VIEW, android.net.Uri.parse("content://contacts/people"))
             else -> null
