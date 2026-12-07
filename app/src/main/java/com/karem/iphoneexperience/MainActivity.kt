@@ -214,16 +214,29 @@ private fun IPhoneLauncher() {
 
 
 
-private data class IOSNotice(val key: String, val app: String, val title: String, val body: String, val time: Long)
+private data class IOSNotice(val key: String, val packageName: String, val app: String, val title: String, val body: String, val time: Long)
 
 class IOSNotificationListener : android.service.notification.NotificationListenerService() {
+    companion object { @Volatile var current: IOSNotificationListener? = null }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        current = this
+        activeNotifications?.forEach { onNotificationPosted(it) }
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) {
         val n = sbn.notification
         val title = n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
         val body = n.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && body.isBlank()) return
         val app = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() } catch (_: Exception) { sbn.packageName }
-        val item = IOSNotice(sbn.key, app, title, body, sbn.postTime)
+        val item = IOSNotice(sbn.key, sbn.packageName, app, title, body, sbn.postTime)
         android.os.Handler(mainLooper).post {
             IOSNoticeStore.items.removeAll { it.key == item.key }
             IOSNoticeStore.items.add(0, item)
@@ -249,7 +262,7 @@ private fun IPhoneNotificationPanel(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).statusBarsPadding()
         .navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("مسح", color = Color(0xFF287BEA), modifier = Modifier.clickable { notices.clear() }.padding(8.dp))
+            Text("مسح الكل", color = Color(0xFF287BEA), modifier = Modifier.clickable { IOSNotificationListener.current?.cancelAllNotifications(); notices.clear() }.padding(8.dp))
             Text("الإشعارات", color = Color.Black, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("تم", color = Color(0xFF287BEA), modifier = Modifier.clickable { onClose() }.padding(8.dp))
         }
@@ -268,7 +281,7 @@ private fun IPhoneNotificationPanel(onClose: () -> Unit) {
         } else {
             androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                 items(notices, key = { it.key }) { notice ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(16.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).clickable { launchApp(context, notice.packageName) }.padding(16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(notice.app, color = Color.Gray, fontSize = 12.sp)
                             Text(java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(notice.time)), color = Color.Gray, fontSize = 11.sp)
@@ -294,6 +307,7 @@ private fun IPhoneSettingsHub(onClose: () -> Unit) {
         Triple("البطارية", Icons.Default.BatteryFull, Intent.ACTION_POWER_USAGE_SUMMARY),
         Triple("التطبيقات", Icons.Default.Apps, Settings.ACTION_APPLICATION_SETTINGS),
         Triple("الإشعارات", Icons.Default.Notifications, "android.settings.NOTIFICATION_LISTENER_SETTINGS"),
+        Triple("تعيين الشاشة الرئيسية الافتراضية", Icons.Default.Home, Settings.ACTION_HOME_SETTINGS),
         Triple("إعدادات الهاتف الأصلية", Icons.Default.Settings, Settings.ACTION_SETTINGS)
     )
     var query by remember { mutableStateOf("") }
@@ -340,7 +354,7 @@ private fun IPhoneSettingsHub(onClose: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("تفتح هذه الاختصارات صفحات إعدادات أندرويد الأصلية حتى تظل الوظائف حقيقية ومتوافقة مع هاتفك.",
+        Text("اجعل iPhone Experience الشاشة الرئيسية الافتراضية من الخيار أعلاه. الإعدادات التفصيلية تفتح صفحات أندرويد الأصلية، بينما الإشعارات تظهر هنا بعد منح إذن الوصول.",
             color = Color.Gray, fontSize = 12.sp)
     }
 }
